@@ -60,9 +60,10 @@ def repair_source(video: Path, out_dir: Path, ffmpeg: str = "ffmpeg") -> Path:
     )
     audio_ok = streams.returncode == 0 and all(a in MUXABLE_AUDIO for a in streams.stdout.split())
     cmd = [ffmpeg, "-v", "error", "-y", "-i", str(video), "-map", "0:v:0", "-map", "0:a?"]
-    at = len(cmd)
-    from kukkiri.video_io import frame_rate_mode
+    from kukkiri.video_io import frame_rate_mode, mp4_subtitle_args
 
+    cmd += mp4_subtitle_args(Path(video))
+    at = len(cmd)
     cmd += ["-pix_fmt", "yuv420p", *frame_rate_mode(ffmpeg, "cfr")]
     cmd += ["-c:a", "copy"] if audio_ok else ["-c:a", "aac", "-b:a", "192k"]
     cmd += ["-movflags", "+faststart", str(out)]
@@ -119,6 +120,9 @@ def gpu_readable_source(video: Path, out_dir: Path, ffmpeg: str = "ffmpeg") -> P
     vcodec = ["-c:v", "copy"] if video_ok else ["-pix_fmt", "yuv420p", *frame_rate_mode(ffmpeg, "cfr")]
     acodec = ["-c:a", "copy"] if audio_ok else ["-c:a", "aac", "-b:a", "192k"]
     cmd = [ffmpeg, "-v", "error", "-y", "-i", str(video), "-map", "0:v:0", "-map", "0:a?"]
+    from kukkiri.video_io import mp4_subtitle_args
+
+    cmd += mp4_subtitle_args(Path(video))
     at = len(cmd)
     cmd += [*vcodec, *acodec, "-movflags", "+faststart", str(out)]
     t = time.time()

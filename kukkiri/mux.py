@@ -177,7 +177,10 @@ class LiveMuxer:
                 "-hls_segment_filename", str(self.live_dir / "seg_%05d.m4s"),
                 "-hls_flags", "temp_file+independent_segments", str(self.playlist),
             ]
-        cmd += ["-map", "0:v:0", "-map", "1:a?", "-c", "copy", *stamp, "-movflags", "+faststart", str(self.dst)]
+        from kukkiri.video_io import mp4_subtitle_args
+
+        cmd += ["-map", "0:v:0", "-map", "1:a?", "-c", "copy", *stamp, *mp4_subtitle_args(self.src, input=1),
+                "-movflags", "+faststart", str(self.dst)]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         self.stdin = self.proc.stdin
 
@@ -240,9 +243,11 @@ class LiveMuxer:
         if self.growing.error:
             _unlink(self.video_only)
             raise RuntimeError(f"mux failed: {self.growing.error!r}") from self.growing.error
+        from kukkiri.video_io import mp4_subtitle_args
+
         cmd = [self.ffmpeg, "-y", "-loglevel", "error", "-hide_banner", "-nostdin"]
         rest = ["-i", str(self.video_only), *self.cut, "-i", str(self.src), "-map", "0:v:0", "-map", "1:a?", "-c", "copy",
-                *self.final, "-movflags", "+faststart", str(self.dst)]
+                *mp4_subtitle_args(self.src, input=1), *self.final, "-movflags", "+faststart", str(self.dst)]
         rotate = ["-display_rotation", f"{self.rotation:g}"] if self.rotation else []
         r = subprocess.run(cmd + rotate + rest, capture_output=True)
         if r.returncode != 0 and b"display_rotation" in r.stderr:

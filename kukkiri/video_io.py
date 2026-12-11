@@ -99,6 +99,29 @@ def probe(video: Path) -> dict:
     }
 
 
+# subtitle codecs with no mp4 equivalent: mov_text can only carry text subs, so these get dropped
+SUBS_NOT_IN_MP4 = {"hdmv_pgs_subtitle", "pgssub", "dvd_subtitle", "dvdsub", "dvb_subtitle", "dvb_teletext", "xsub",
+                   "eia_608", "eia_708", "arib_caption"}
+
+
+def mp4_subtitle_args(video: Path, input: int = 0) -> list[str]:
+    """ffmpeg args that carry a source's text subtitles onto an mp4 output: one -map per convertible
+    subtitle stream plus the mov_text conversion (language tags ride along). Image and caption
+    subtitles have no mp4 codec and are skipped; returns [] when there is nothing to carry."""
+    proc = subprocess.run(
+        [tool("ffprobe"), "-v", "error", "-select_streams", "s", "-show_entries", "stream=codec_name", "-of",
+         "csv=p=0", str(video)],
+        capture_output=True, text=True,
+    )
+    args = []
+    for n, codec in enumerate(proc.stdout.split()):
+        if codec.strip() not in SUBS_NOT_IN_MP4:
+            args += ["-map", f"{input}:s:{n}"]
+    if args:
+        args += ["-c:s", "mov_text"]
+    return args
+
+
 STANDARD_FPS = (24000 / 1001, 24.0, 25.0, 30000 / 1001, 30.0, 48.0, 50.0, 60000 / 1001, 60.0)
 
 
@@ -159,7 +182,7 @@ def cut_section(video: Path, out: Path, start: float, duration: float | None, ff
     vcodec = ["libx265", "-preset", "veryfast", "-crf", "17", "-tag:v", "hvc1"] if big else ["libx264", "-preset", "veryfast", "-crf", "14"]
     cmd = [ffmpeg, "-y", "-loglevel", "error", "-nostdin", "-ss", f"{start:.3f}", "-i", str(video)]
     cmd += ["-t", f"{duration:.3f}"] if duration else []
-    cmd += ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", *vcodec]
+    cmd += ["-map", "0:v:0", "-map", "0:a:0?", *mp4_subtitle_args(video), "-c:v", *vcodec]
     cmd += ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
     _run(cmd)
     return out
