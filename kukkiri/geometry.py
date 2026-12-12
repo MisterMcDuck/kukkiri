@@ -277,12 +277,23 @@ def looks_mosaic(frame, grid_mask: np.ndarray) -> bool:
             and min(hits) >= 1 and sum(hits) >= 3)
 
 
+BLEND_GRID = 8
+
+
 def blend_mask(mask_full: np.ndarray | None, rect: Box, frame_hw: tuple[int, int]) -> np.ndarray:
     x0, y0, x1, y1 = rect
     if mask_full is None:
         return np.ones((y1 - y0, x1 - x0, 1), np.float32)
     b = mosaic_block(frame_hw[0])
-    m = (_region_under(mask_full, rect, frame_hw) > 0.5).astype(np.uint8)
-    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * b + 1, 2 * b + 1)))
-    alpha = np.clip(cv2.distanceTransform(m, cv2.DIST_L2, 5) / b, 0.0, 1.0)
-    return alpha[..., None].astype(np.float32)
+    f = max(1, b // BLEND_GRID)
+    h, w = y1 - y0, x1 - x0
+    m = _region_under(mask_full, rect, frame_hw)
+    if f > 1:
+        m = cv2.resize(m, (max(1, -(-w // f)), max(1, -(-h // f))), interpolation=cv2.INTER_AREA)
+    m = (m > (0.0 if f > 1 else 0.5)).astype(np.uint8)
+    r = max(1, round(b / f))
+    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    alpha = np.clip(cv2.distanceTransform(m, cv2.DIST_L2, 5) / (b / f), 0.0, 1.0).astype(np.float32)
+    if f > 1:
+        alpha = cv2.resize(alpha, (w, h), interpolation=cv2.INTER_LINEAR)
+    return alpha[..., None]

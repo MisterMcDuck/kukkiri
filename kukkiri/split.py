@@ -625,6 +625,7 @@ def _split_once(src, dst, weights_dir, cfg, gpus, part_minutes, threshold, ffmpe
         source_bitrate=first_r["source_bitrate"], output_bitrate=int(probe(dst).get("bit_rate") or 0),
         output_bytes=dst.stat().st_size,
         tracks=[(s + off, e + off, a) for off, r in results for s, e, a in r["tracks"]],
+        face_tracks=[(s + off, e + off) for off, r in results for s, e in r.get("face_tracks", [])],
     )
 
 

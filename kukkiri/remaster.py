@@ -38,7 +38,7 @@ class RemasterConfig:
     bitrate_factor: float = 1.0
     min_bitrate: int = 2_000_000
     max_bitrate: int = 50_000_000
-    preset: str = "P7"
+    preset: str = "P6"
     cut_tv: float = 0.3
     ltx: bool = False
     ltx_min_size: float = 0.09
@@ -88,6 +88,7 @@ class RemasterResult:
     output_bitrate: int = 0
     output_bytes: int = 0
     tracks: list[tuple[int, int, float]] = field(default_factory=list)
+    face_tracks: list[tuple[int, int]] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -308,6 +309,20 @@ def _kiyo_big_frames(info: dict, cfg: RemasterConfig) -> None:
         logger.info(f"kiyo on a {gb:.0f} GB GPU above 1080p: batch 1, 2 GB of frames on the GPU")
 
 
+def face_note(face_tracks, fps: float, start_s: float = 0.0) -> str | None:
+    if not face_tracks:
+        return None
+
+    def clock(f: int) -> str:
+        t = int(start_s + (f / fps if fps else 0))
+        return f"{t // 3600}:{t // 60 % 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+    n = len(face_tracks)
+    spans = ", ".join(f"{clock(a)}-{clock(b)}" for a, b in face_tracks[:20]) + (", ..." if n > 20 else "")
+    what = "1 face mosaic was left as it is" if n == 1 else f"{n} face mosaics were left as they are"
+    return f"{what} on purpose (kukkiri does not restore faces): {spans}"
+
+
 def _compile_cache_dir(weights_dir: Path) -> Path:
     cache = weights_dir / "inductor"
     if sys.platform == "win32" and not str(cache.absolute()).isascii():
@@ -488,6 +503,7 @@ def _detect_loop(detector, bq, tk, em, source, stats, cut_tv: float, vr=None, fi
             is_face.pop(tr.track_id, None)
             if verdict:
                 stats["n_face_tracks"] = stats.get("n_face_tracks", 0) + 1
+                stats.setdefault("face_tracks", []).append((tr.start, tr.end))
                 continue
             stats["n_tracks"] += 1
             stats["tracks"].append(_track_span(tr))
@@ -917,11 +933,13 @@ def _remaster_once(
     remaster_s = time.time() - t2
     n_frames = pstats["n_frames"]
     tracks = pstats["tracks"]
+    faces = pstats.get("face_tracks") or []
     if repeats:
         off = list(accumulate(repeats, initial=0))
         tracks = [(off[min(s, len(repeats))], off[min(e, len(repeats))], a) for s, e, a in tracks]
+        faces = [(off[min(s, len(repeats))], off[min(e, len(repeats))]) for s, e in faces]
     d = {
-        **{k: v for k, v in pstats.items() if k != "tracks"},
+        **{k: v for k, v in pstats.items() if k not in ("tracks", "face_tracks")},
         "n_windows": source.n_jobs if source else 0,
         "n_frames_touched": len(touched),
     }
@@ -951,4 +969,5 @@ def _remaster_once(
         output_bitrate=0 if part else int(probe(dst).get("bit_rate") or 0),
         output_bytes=dst.stat().st_size,
         tracks=tracks,
+        face_tracks=faces,
     )

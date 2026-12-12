@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.1
+
+### Fixes
+
+- Faster restores: up to about 35% less time with kiyo-v4 and kiyo-ltx, most on 1080p and larger videos
+- kiyo-ltx starts faster on GPUs with 32 GB or more: its model loads in seconds on Linux and in about half the time on Windows with NVIDIA
+- Clearer logs: face mosaics left unrestored on purpose are listed with their times
+
 ## 0.16.0
 
 ### New

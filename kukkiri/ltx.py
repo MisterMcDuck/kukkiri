@@ -4,6 +4,7 @@ import gc
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -138,6 +139,17 @@ def _read_to_device(path: Path, device: torch.device, on_host=lambda name: False
     out, park = {}, _HostPark()
     with open(path, "rb") as f:
         header, _, base = _header(f)
+        gpu = [b - a for n, i in header.items() for a, b in [i["data_offsets"]] if b > a and not on_host(n)]
+        pinned = (device.type == "cuda" and bool(gpu) and not mapped and len(gpu) == sum(b > a for i in header.values()
+                  for a, b in [i["data_offsets"]]) and 2 * max(gpu or [0]) <= _pin_budget())
+        if pinned:
+            try:
+                bufs = [torch.empty(max(gpu), dtype=torch.uint8, pin_memory=True) for _ in range(2)]
+            except RuntimeError:
+                pinned = False
+        if pinned:
+            done: list = [None, None]
+            copier, k = torch.cuda.Stream(device), 0
         view = None
         if mapped:
             import mmap
@@ -153,6 +165,25 @@ def _read_to_device(path: Path, device: torch.device, on_host=lambda name: False
                 out[name] = t.reshape(info["shape"])
                 continue
             f.seek(base + a)
+            if pinned and b > a and not on_host(name):
+                i, k = k % 2, k + 1
+                if done[i] is not None:
+                    done[i].synchronize()
+                mv, got = memoryview(bufs[i].numpy())[: b - a], 0
+                while got < b - a:
+                    n = f.readinto(mv[got:])
+                    if not n:
+                        raise ValueError(f"{path.name} is incomplete (it ends inside {name}): download it again")
+                    got += n
+                dst = torch.empty(info["shape"], dtype=_DTYPES[info["dtype"]], device=device)
+                copier.wait_stream(torch.cuda.current_stream(device))
+                with torch.cuda.stream(copier):
+                    dst.copy_(bufs[i][: b - a].view(dst.dtype).view(info["shape"]), non_blocking=True)
+                    done[i] = torch.cuda.Event()
+                    done[i].record(copier)
+                dst.record_stream(copier)
+                out[name] = dst
+                continue
             buf = bytearray(f.read(b - a))
             t = torch.frombuffer(buf, dtype=_DTYPES[info["dtype"]]) if b > a else torch.empty(0, dtype=_DTYPES[info["dtype"]])
             t = t.reshape(info["shape"])
@@ -161,6 +192,11 @@ def _read_to_device(path: Path, device: torch.device, on_host=lambda name: False
             else:
                 out[name] = t if view is not None else park(t)
             del buf, t
+    if pinned:
+        mv = None
+        del bufs
+        copier.synchronize()
+        torch._C._host_emptyCache()
     park.release()
     return out
 
@@ -323,7 +359,14 @@ def _load_transformer(path: Path, device: torch.device, keep: int | None = None,
         parts = name.removeprefix(PREFIX).split(".")
         return keep is not None and parts[0] == "transformer_blocks" and int(parts[1]) >= keep
 
-    state = {k.removeprefix(PREFIX): v for k, v in _read_to_device(path, device, on_host, mapped).items()}
+    if keep is None and not mapped and device.type == "cuda" and sys.platform != "win32":
+        from safetensors.torch import load_file
+
+        loaded = load_file(str(path), device=str(device))
+    else:
+        loaded = _read_to_device(path, device, on_host, mapped)
+    state = {k.removeprefix(PREFIX): v for k, v in loaded.items()}
+    del loaded
     unmerged: dict = {}
     if adapter is not None:
         _merge_adapter(state, adapter[0], adapter[1], device, unmerged if mapped else None)

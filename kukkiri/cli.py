@@ -534,6 +534,11 @@ def _run_remaster(remaster, src: Path, dst: Path, weights: Path, args, original:
             print("\n" + "".join(traceback.format_exception(e))[-4000:], file=sys.stderr)
             raise Explained(why) from e
         raise
+    from kukkiri.remaster import face_note
+
+    note = face_note(getattr(r, "face_tracks", None), r.fps, section[0] if section else 0.0)
+    if note:
+        print(note, file=sys.stderr)
     print(f"\ndone: {r.output} ({r.frames_touched} of {r.frames} frames restored, {r.total_s:.0f} s)", file=sys.stderr)
     if not r.frames_touched:
         print("no mosaics found, so the video is unchanged. If it has one, try --sensitivity high, or --full-frame "
