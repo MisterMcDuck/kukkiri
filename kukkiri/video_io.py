@@ -121,14 +121,39 @@ def mp4_subtitle_args(video: Path, input: int = 0) -> list[str]:
         args += ["-c:s", "mov_text"]
     return args
 
+STANDARD_FPS = (24000 / 1001, 24.0, 25.0, 30000 / 1001, 30.0, 48.0, 50.0, 60000 / 1001, 60.0, 72.0, 90.0, 100.0,
+                120000 / 1001, 120.0, 144.0)
 
-STANDARD_FPS = (24000 / 1001, 24.0, 25.0, 30000 / 1001, 30.0, 48.0, 50.0, 60000 / 1001, 60.0)
+
+def _cadence_fps(video: Path) -> float | None:
+    try:
+        proc = subprocess.run(
+            [tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of",
+             "csv=p=0", str(video)],
+            capture_output=True, text=True, check=True,
+        )
+        pts = np.unique([float(t) for t in proc.stdout.split() if t not in ("", "N/A")])
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None
+    if len(pts) < 2 or pts[-1] <= pts[0]:
+        return None
+    rate = (len(pts) - 1) / (pts[-1] - pts[0])
+    off = np.abs((pts - pts[0]) - np.arange(len(pts)) / rate).max()
+    return rate if off <= max(0.1, 2 / rate) else None
 
 
-def plausible_fps(declared: float, n_frames: int, duration: float) -> float:
-    if not (declared and n_frames and duration) or declared <= 1.5 * n_frames / duration:
+def plausible_fps(declared: float, n_frames: int, duration: float, video: Path | None = None) -> float:
+    if not (declared and n_frames and duration):
         return declared
     avg = n_frames / duration
+    if 1.1 * declared > avg and declared <= 1.5 * avg:
+        return declared
+    if declared < avg:
+        cadence = _cadence_fps(video) if video is not None else None
+        if cadence is None or abs(cadence - avg) > 0.02 * avg:
+            return declared
+        near = min(STANDARD_FPS, key=lambda r: abs(r - cadence))
+        return near if n_frames * abs(1 / near - 1 / cadence) <= 0.1 else cadence
     near = min(STANDARD_FPS, key=lambda r: abs(r - avg))
     return near if abs(near - avg) <= 0.01 * avg else avg
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.16.2
+
+### Fixes
+
+- Videos with a wrong frame rate in the file no longer come out too long and out of sync
+- Logs list all restore options
+- The add-mosaic command works again
+- kiyo-ltx's memory-mapped test option no longer turns restored areas black on Windows
+- If kiyo-ltx produces invalid values (NaN), the restore stops with an error instead of writing black areas
+
 ## 0.16.1
 
 ### Fixes

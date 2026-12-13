@@ -374,7 +374,7 @@ def _split_once(src, dst, weights_dir, cfg, gpus, part_minutes, threshold, ffmpe
             base = repair_source(base, job, ffmpeg=ffmpeg)
         readable = Path(gpu_readable_source(base, job, ffmpeg=ffmpeg)).resolve()
     info = probe(readable)
-    fps, stride = stream_rate(info, cfg, given.name)
+    fps, stride = stream_rate(info, cfg, given.name, readable)
     n_src = int(info.get("nb_frames") or 0)
     if repaired is not None and n_src < repaired - max(2, round(fps)):
         from kukkiri.errors import SourceTruncated

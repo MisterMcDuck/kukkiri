@@ -580,13 +580,13 @@ class _RawPart:
         self.stdin.close()
 
 
-def stream_rate(info: dict, cfg: RemasterConfig, name: str = "") -> tuple[float, int]:
+def stream_rate(info: dict, cfg: RemasterConfig, name: str = "", video: Path | None = None) -> tuple[float, int]:
     from kukkiri.video_io import plausible_fps
 
     fps = float(info.get("fps") or 30.0)
     n_frames = int(info.get("nb_frames") or 0)
     duration = float(info.get("video_duration") or 0)
-    real = plausible_fps(fps, n_frames, duration)
+    real = plausible_fps(fps, n_frames, duration, video)
     if real != fps:
         logger.warning(f"{name}: declares {fps:.3f} fps but holds {n_frames} frames over {duration:.0f} s: "
                        f"stamping at {real:.3f}")
@@ -680,7 +680,7 @@ def _remaster_once(
     info = probe(readable)
     input_bitrate = info.get("bit_rate") if readable == src and not original else probe(original or src).get("bit_rate")
     src = readable
-    fps, stride = stream_rate(info, cfg, src.name)
+    fps, stride = stream_rate(info, cfg, src.name, src)
     n_frames = int(info.get("nb_frames") or 0)
     height = int(info.get("height") or 0)
     if threshold is None and cfg.vr:

@@ -99,7 +99,25 @@ def _windows_nvidia_adapters() -> list[tuple[str, float]] | None:
     return found
 
 
-def _setup_line(model: str) -> str:
+_NOT_SHOWN = {"input", "output", "model", "weights", "ffmpeg", "verbose", "cmd"}
+
+
+def _options(args) -> str:
+    out = []
+    for k, v in sorted(vars(args).items()):
+        if k in _NOT_SHOWN or k.startswith("_"):
+            continue
+        name = k.replace("_", "-")
+        if isinstance(v, bool):
+            out.append(f"{name}={'on' if v else 'off'}")
+        elif v is None:
+            out.append(f"{name}=auto")
+        elif not ("/" in str(v) or "\\" in str(v)):
+            out.append(f"{name}={v:g}" if isinstance(v, float) else f"{name}={v}")
+    return " ".join(out)
+
+
+def _setup_line(model: str, args=None) -> str:
     import platform
 
     import torch
@@ -132,6 +150,9 @@ def _setup_line(model: str) -> str:
         knobs.append(f"PYTORCH_CUDA_ALLOC_CONF={alloc}")
     if knobs:
         parts.append("settings " + " ".join(knobs))
+    options = _options(args) if args is not None else ""
+    if options:
+        parts.append("options " + options)
     return "setup: " + ", ".join(parts)
 
 
@@ -291,7 +312,7 @@ def _restore(args) -> int:
                 return 1
             os.environ[env] = f"{value:g}"
     limits.apply()
-    print(_setup_line(args.model), file=sys.stderr)
+    print(_setup_line(args.model, args), file=sys.stderr)
     from kukkiri.remaster import sweep_stale_work
 
     sweep_stale_work()
@@ -858,7 +879,7 @@ def main(argv: list[str] | None = None) -> None:
     m.add_argument("--ffmpeg", default=tool("ffmpeg"), help="ffmpeg binary")
     m.add_argument("--gpu", type=int, help="which GPU to use, numbered as in nvidia-smi (AMD: as PyTorch lists them; default: the first)")
     m.add_argument("-v", "--verbose", action="store_true")
-    m.set_defaults(model=None, start=None, duration=None, vr=None)
+    m.set_defaults(model=None, start=None, duration=None, vr=None, full_frame=False)
     w = sub.add_parser("_parts")
     w.add_argument("job")
     w.add_argument("parts")

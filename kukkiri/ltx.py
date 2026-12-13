@@ -184,7 +184,7 @@ def _read_to_device(path: Path, device: torch.device, on_host=lambda name: False
                 dst.record_stream(copier)
                 out[name] = dst
                 continue
-            buf = bytearray(f.read(b - a))
+            buf = bytearray(view[base + a:base + b]) if view is not None else bytearray(f.read(b - a))
             t = torch.frombuffer(buf, dtype=_DTYPES[info["dtype"]]) if b > a else torch.empty(0, dtype=_DTYPES[info["dtype"]])
             t = t.reshape(info["shape"])
             if not on_host(name):
@@ -658,11 +658,15 @@ class LtxRestorer:
             res, _ = SimpleDenoiser()(self.model, state, None, sigmas.to(self.device), i, self.context, None)
             state = _step_state(state, res.denoised, EulerDiffusionStep(), sigmas, i)
         out = tools.unpatchify(tools.clear_conditioning(state)).latent
+        if not torch.isfinite(out).all():
+            raise RuntimeError("kiyo-ltx produced invalid values (NaN): please report this with the log")
         if self.resident_blocks is not None:
             del state, res, spec
             self._drain()
             torch.cuda.empty_cache()
         frames = torch.cat(list(self.decoder.decode_video(out.to(self.vae_dtype), tiles, g)))
+        if not torch.isfinite(frames[:n]).all():
+            raise RuntimeError("kiyo-ltx produced invalid values (NaN): please report this with the log")
         out = (frames[:n].float().clamp(0, 1) * 255 + 0.5).to(torch.uint8).flip(-1)
         self._drain()
         out = out.cpu().numpy()
